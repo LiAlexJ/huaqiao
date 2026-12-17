@@ -1,0 +1,84 @@
+.card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+  text-decoration: none;
+  transition:
+    border-color 120ms,
+    box-shadow 120ms;
+}
+
+.card:hover {
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-card);
+}
+
+.icon {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-lg);
+}
+
+.primary {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.partner {
+  background: var(--color-partner-soft);
+  color: var(--color-partner);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.title {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.unavailable,
+.unavailable:hover {
+  border-color: var(--color-border);
+  box-shadow: none;
+  cursor: default;
+}
+
+.unavailable .icon {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.body {
+  font-size: 15px;
+  line-height: 21px;
+  color: var(--color-text-muted);
+}
+
+.chevron {
+  flex: none;
+  color: var(--color-text-muted);
+}

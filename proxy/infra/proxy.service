@@ -1,0 +1,17 @@
+[Unit]
+Description=Translator proxy
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/proxy --domain sdcc-translator-proxy.centralus.cloudapp.azure.com --backend-url azure=wss://translation-service.redflower-8ff61833.centralus.azurecontainerapps.io
+DynamicUser=yes
+StateDirectory=proxy
+WorkingDirectory=/var/lib/proxy
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,73 @@
+:root {
+  color-scheme: light;
+
+  --color-bg: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f1f3f6;
+  --color-surface-segmented: #eef0f3;
+  --color-text: #14161b;
+  --color-text-muted: #555b67;
+  --color-text-soft: #3a3f48;
+  --color-border: #e2e5ea;
+  --color-border-strong: #c9ced6;
+  --color-border-dashed: #8b93a1;
+
+  --color-primary: #1d4ed8;
+  --color-primary-hover: #1e40af;
+  --color-primary-soft: #eaf0fd;
+  --color-primary-mid: #6f8fe6;
+  --color-primary-light: #b9c9f4;
+  --color-on-primary: #ffffff;
+  --color-on-primary-muted: #dce6ff;
+  --color-on-primary-struck: #d2ddfb;
+
+  --color-partner: #a4490a;
+  --color-partner-soft: #fdf1e6;
+  --color-partner-mid: #d28a55;
+  --color-partner-light: #efc6a3;
+  --color-partner-avatar: #f7d9bf;
+  --color-partner-avatar-text: #7a3608;
+  --color-brand-accent: #f0a35e;
+
+  --color-pill: #eaecef;
+  --color-pill-text: #4a505b;
+  --color-switch-off: #9aa1ad;
+  --color-now-bg: #f8faff;
+  --color-now-border: #cfdbf7;
+  --color-warning: #8a4b00;
+  --color-warning-soft: #fff6e5;
+  --color-warning-border: #f5d49a;
+  --color-danger: #b42318;
+  --color-danger-soft: #fef3f2;
+  --color-danger-border: #fecdca;
+
+  --shadow-card: 0 1px 2px rgb(20 22 27 / 0.06);
+  --shadow-raised: 0 1px 2px rgb(20 22 27 / 0.08);
+  --shadow-knob: 0 1px 2px rgb(20 22 27 / 0.3);
+  --shadow-sheet: 0 -12px 40px rgb(20 22 27 / 0.18);
+  --backdrop: rgb(20 22 27 / 0.4);
+
+  --font-body: "Inter", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Noto Sans CJK SC",
+    "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC",
+    "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-2xl: 20px;
+  --radius-tail: 6px;
+  --radius-pill: 999px;
+
+  --tap: 44px;
+  --header-height: 64px;
+  --gutter: 20px;
+  --content-max: 640px;
+}
+
+@media (max-width: 374px) {
+  :root {
+    --gutter: 16px;
+  }
+}
