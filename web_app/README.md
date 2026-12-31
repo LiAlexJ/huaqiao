@@ -13,9 +13,9 @@ npm run build     # checks the code, then builds dist/
 
 ## Deploy
 
-Live at https://lemon-stone-0a5667510.5.azurestaticapps.net (Azure Static Web Apps, Free plan, $0), with the session API and a storage account for sessions (pennies a month).
-Needs the Azure CLI, signed in (`az login`) with access to the class subscription, and `npm install` done in `../session_function`.
+Live at https://d3j9dgokufnj9w.cloudfront.net, on AWS in `us-east-2`: S3 and CloudFront serve the app, and a Lambda function with a DynamoDB table runs the session API. It is sized to stay within the always-free tier.
+Needs the AWS CLI, signed in (`aws login`), and `npm install` done here and in `../session_function`.
 
 ```sh
-infra/deploy.sh sdcc-translator-web
+infra/deploy.sh
 ```

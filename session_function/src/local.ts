@@ -1,58 +1,38 @@
-import { createServer, type IncomingMessage } from "node:http";
-import { HttpRequest, InvocationContext } from "@azure/functions";
-import { routes } from "./handlers.ts";
+import { createServer } from "node:http";
+import { CreateTableCommand, DynamoDBClient, ResourceInUseException } from "@aws-sdk/client-dynamodb";
 
-process.env.SESSION_STORAGE_CONNECTION_STRING ??= "UseDevelopmentStorage=true";
+process.env.AWS_ENDPOINT_URL_DYNAMODB ??= "http://127.0.0.1:4567";
+process.env.AWS_REGION = "local";
+process.env.AWS_ACCESS_KEY_ID = "local";
+process.env.AWS_SECRET_ACCESS_KEY = "local";
+
+const { handler } = await import("./handlers.ts");
 const port = Number(process.env.PORT ?? 7071);
 
-const matchers = routes.map((route) => ({
-  route,
-  pattern: new RegExp(`^/api/${route.route.replace(/\{(\w+)\}/g, "(?<$1>[^/]+)")}$`),
-}));
-
-function match(method: string, pathname: string) {
-  for (const { route, pattern } of matchers) {
-    const found = pattern.exec(pathname);
-    if (!found || !route.methods.some((allowed) => allowed === method)) continue;
-    const params = Object.fromEntries(
-      Object.entries(found.groups ?? {}).map(([name, value]) => [name, decodeURIComponent(value)]),
-    );
-    return { route, params };
-  }
-  return null;
-}
-
-async function readBody(message: IncomingMessage): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of message) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
+try {
+  await new DynamoDBClient({ maxAttempts: 10 }).send(
+    new CreateTableCommand({
+      TableName: "sessions",
+      AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
+      KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
+      BillingMode: "PAY_PER_REQUEST",
+    }),
+  );
+} catch (error) {
+  if (!(error instanceof ResourceInUseException)) throw error;
 }
 
 createServer(async (message, reply) => {
-  const url = new URL(message.url ?? "/", "http://localhost");
-  const method = message.method ?? "GET";
-  const found = match(method, url.pathname);
-  if (!found) {
-    reply.writeHead(404).end();
-    return;
-  }
   try {
-    const body = await readBody(message);
-    const headers = Object.fromEntries(
-      Object.entries(message.headers).flatMap(([name, value]) =>
-        value === undefined ? [] : [[name, Array.isArray(value) ? value.join(", ") : value]],
-      ),
-    );
-    const request = new HttpRequest({
-      method,
-      url: url.href,
-      headers,
-      params: found.params,
-      body: body ? { string: body } : undefined,
+    const chunks: Buffer[] = [];
+    for await (const chunk of message) chunks.push(chunk as Buffer);
+    const { statusCode, headers, body } = await handler({
+      rawPath: new URL(message.url ?? "/", "http://localhost").pathname,
+      headers: message.headers as Record<string, string | undefined>,
+      body: Buffer.concat(chunks).toString("utf8"),
+      requestContext: { http: { method: message.method ?? "GET" } },
     });
-    const response = await found.route.handler(request, new InvocationContext({ functionName: found.route.name }));
-    const json = response.jsonBody === undefined ? undefined : JSON.stringify(response.jsonBody);
-    reply.writeHead(response.status ?? 200, json === undefined ? {} : { "content-type": "application/json" }).end(json);
+    reply.writeHead(statusCode, headers).end(body);
   } catch (error) {
     console.error(error);
     reply.writeHead(500).end();

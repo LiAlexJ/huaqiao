@@ -23,7 +23,7 @@ stop() {
   wait 2>/dev/null
 }
 
-check_free storage 10002
+check_free storage 4567
 check_free api 7071
 check_free proxy 8080
 check_free web 5173

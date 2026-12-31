@@ -4,7 +4,7 @@ Two people talk face to face, each in their own language, and hear each other tr
 
 ## Use it
 
-Open https://lemon-stone-0a5667510.5.azurestaticapps.net on two phones.
+Open https://d3j9dgokufnj9w.cloudfront.net on two phones.
 
 1. On the first phone, enter your name and language, then tap **Conversation**.
 2. On the second phone, scan the QR code (or open the shared link), enter a name and language, and tap **Join and start talking**.

@@ -1,5 +1,4 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import type { HttpMethod, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import {
   LANGS,
   MAX_NAME_LENGTH,
@@ -13,46 +12,43 @@ import {
   type Person,
   type SessionResponse,
 } from "./contract.ts";
-import {
-  deleteExpired,
-  findInvite,
-  findSession,
-  insertSession,
-  markEnded,
-  replaceSession,
-  type SessionRecord,
-} from "./store.ts";
+import { findInvite, findSession, insertSession, markEnded, saveJoined, type SessionRecord } from "./store.ts";
 
-type Handler = (request: HttpRequest, context: InvocationContext) => Promise<HttpResponseInit>;
-
-export interface Route {
-  name: string;
-  methods: HttpMethod[];
-  route: string;
-  handler: Handler;
+export interface ApiEvent {
+  rawPath: string;
+  headers: Record<string, string | undefined>;
+  body?: string;
+  requestContext: { http: { method: string } };
 }
 
-export const routes: Route[] = [
-  { name: "createSession", methods: ["POST"], route: "sessions", handler: createSession },
-  { name: "getInvite", methods: ["GET"], route: "invites/{inviteToken}", handler: getInvite },
-  { name: "joinSession", methods: ["POST"], route: "invites/{inviteToken}/join", handler: joinSession },
-  { name: "getSession", methods: ["GET"], route: "sessions/{sessionId}", handler: getSession },
-  { name: "endSession", methods: ["DELETE"], route: "sessions/{sessionId}", handler: endSession },
+export interface ApiResult {
+  statusCode: number;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+type Handler = (event: ApiEvent, id: string) => Promise<ApiResult>;
+type Role = "host" | "guest";
+
+const routes: { method: string; path: RegExp; handle: Handler }[] = [
+  { method: "POST", path: /^\/api\/sessions$/, handle: createSession },
+  { method: "GET", path: /^\/api\/invites\/([\w-]{22})$/, handle: getInvite },
+  { method: "POST", path: /^\/api\/invites\/([\w-]{22})\/join$/, handle: joinSession },
+  { method: "GET", path: /^\/api\/sessions\/([\w-]{22})$/, handle: getSession },
+  { method: "DELETE", path: /^\/api\/sessions\/([\w-]{22})$/, handle: endSession },
 ];
 
-type Role = "host" | "guest";
-type Found = { record: SessionRecord; etag: string };
-
-const EXPIRED_PER_CREATE = 20;
-
-export async function createSession(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
-  const host = await readPerson(request);
-  if (!host) return invalidInput();
-  try {
-    await deleteExpired(EXPIRED_PER_CREATE);
-  } catch (error) {
-    context.warn("Couldn't delete expired sessions", error);
+export async function handler(event: ApiEvent): Promise<ApiResult> {
+  for (const { method, path, handle } of routes) {
+    const match = method === event.requestContext.http.method ? path.exec(event.rawPath) : null;
+    if (match) return handle(event, match[1] ?? "");
   }
+  return notFound();
+}
+
+async function createSession(event: ApiEvent): Promise<ApiResult> {
+  const host = readPerson(event);
+  if (!host) return invalidInput();
   const key = newSecret(32);
   const record: SessionRecord = {
     sessionId: newSecret(16),
@@ -72,17 +68,16 @@ export async function createSession(request: HttpRequest, context: InvocationCon
   });
 }
 
-export async function getInvite(request: HttpRequest): Promise<HttpResponseInit> {
-  const found = await openInvite(request.params.inviteToken);
+async function getInvite(_event: ApiEvent, inviteToken: string): Promise<ApiResult> {
+  const found = await openInvite(inviteToken);
   if (!("record" in found)) return found;
   return respond<InviteResponse>(200, { host: hostOf(found.record), expiresAt: found.record.expiresAt });
 }
 
-export async function joinSession(request: HttpRequest): Promise<HttpResponseInit> {
-  const guest = await readPerson(request);
+async function joinSession(event: ApiEvent, inviteToken: string): Promise<ApiResult> {
+  const guest = readPerson(event);
   if (!guest) return invalidInput();
-  const token = request.params.inviteToken;
-  const found = await openInvite(token);
+  const found = await openInvite(inviteToken);
   if (!("record" in found)) return found;
   const key = newSecret(32);
   const record: SessionRecord = {
@@ -92,8 +87,8 @@ export async function joinSession(request: HttpRequest): Promise<HttpResponseIni
     guestLang: guest.lang,
     guestKeyHash: hashKey(key),
   };
-  if (!(await replaceSession(record, found.etag))) {
-    const now = await openInvite(token);
+  if (!(await saveJoined(record))) {
+    const now = await openInvite(inviteToken);
     return "record" in now ? alreadyJoined() : now;
   }
   return respond<JoinResponse>(200, {
@@ -104,8 +99,8 @@ export async function joinSession(request: HttpRequest): Promise<HttpResponseIni
   });
 }
 
-export async function getSession(request: HttpRequest): Promise<HttpResponseInit> {
-  const opened = await openSession(request);
+async function getSession(event: ApiEvent, sessionId: string): Promise<ApiResult> {
+  const opened = await openSession(event, sessionId);
   if (!("record" in opened)) return opened;
   const { record, role } = opened;
   return respond<SessionResponse>(200, {
@@ -119,39 +114,37 @@ export async function getSession(request: HttpRequest): Promise<HttpResponseInit
   });
 }
 
-export async function endSession(request: HttpRequest): Promise<HttpResponseInit> {
-  const opened = await openSession(request);
+async function endSession(event: ApiEvent, sessionId: string): Promise<ApiResult> {
+  const opened = await openSession(event, sessionId);
   if (!("record" in opened)) return opened;
-  if (opened.record.status !== "ended") await markEnded(opened.record.sessionId);
-  return { status: 204 };
+  if (opened.record.status !== "ended") await markEnded(sessionId);
+  return { statusCode: 204 };
 }
 
-async function openInvite(token: string | undefined): Promise<Found | HttpResponseInit> {
-  if (!isId(token)) return notFound();
-  const sessionId = await findInvite(token);
-  const found = sessionId ? await findSession(sessionId) : null;
-  if (!found || isExpired(found.record) || found.record.inviteToken !== token || found.record.status === "ended") {
-    return notFound();
-  }
-  if (found.record.status === "joined") return alreadyJoined();
-  return found;
+async function openInvite(inviteToken: string): Promise<{ record: SessionRecord } | ApiResult> {
+  const sessionId = await findInvite(inviteToken);
+  const record = sessionId ? await findSession(sessionId) : null;
+  if (!record || isExpired(record) || record.status === "ended") return notFound();
+  if (record.status === "joined") return alreadyJoined();
+  return { record };
 }
 
-async function openSession(request: HttpRequest): Promise<(Found & { role: Role }) | HttpResponseInit> {
-  const sessionId = request.params.sessionId;
-  if (!isId(sessionId)) return notFound();
-  const found = await findSession(sessionId);
-  if (!found || isExpired(found.record)) return notFound();
-  const key = request.headers.get("x-session-key");
-  const role = key ? roleFor(found.record, key) : null;
+async function openSession(
+  event: ApiEvent,
+  sessionId: string,
+): Promise<{ record: SessionRecord; role: Role } | ApiResult> {
+  const record = await findSession(sessionId);
+  if (!record || isExpired(record)) return notFound();
+  const key = event.headers["x-session-key"];
+  const role = key ? roleFor(record, key) : null;
   if (!role) return fail(401, "unauthorized", "Missing or wrong key.");
-  return { ...found, role };
+  return { record, role };
 }
 
-async function readPerson(request: HttpRequest): Promise<Person | null> {
+function readPerson(event: ApiEvent): Person | null {
   let body: unknown;
   try {
-    body = await request.json();
+    body = JSON.parse(event.body ?? "");
   } catch {
     return null;
   }
@@ -180,10 +173,6 @@ function isLang(value: string): value is Lang {
   return (LANGS as readonly string[]).includes(value);
 }
 
-function isId(value: string | undefined): value is string {
-  return value !== undefined && /^[A-Za-z0-9_-]{22}$/.test(value);
-}
-
 function isExpired(record: SessionRecord): boolean {
   return Date.parse(record.expiresAt) <= Date.now();
 }
@@ -204,22 +193,22 @@ function guestOf(record: SessionRecord): Person | null {
   return record.guestName && record.guestLang ? { name: record.guestName, lang: record.guestLang } : null;
 }
 
-function respond<T>(status: number, body: T): HttpResponseInit {
-  return { status, jsonBody: body };
+function respond<T>(statusCode: number, body: T): ApiResult {
+  return { statusCode, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
 }
 
-function fail(status: number, code: ErrorCode, message: string): HttpResponseInit {
-  return respond<ErrorResponse>(status, { error: { code, message } });
+function fail(statusCode: number, code: ErrorCode, message: string): ApiResult {
+  return respond<ErrorResponse>(statusCode, { error: { code, message } });
 }
 
-function invalidInput(): HttpResponseInit {
+function invalidInput(): ApiResult {
   return fail(400, "invalid_input", `Name must be 1 to ${MAX_NAME_LENGTH} characters, and lang one of: ${LANGS.join(", ")}.`);
 }
 
-function notFound(): HttpResponseInit {
+function notFound(): ApiResult {
   return fail(404, "not_found", "This session or invite doesn't exist or has expired.");
 }
 
-function alreadyJoined(): HttpResponseInit {
+function alreadyJoined(): ApiResult {
   return fail(409, "already_joined", "Someone has already joined this conversation.");
 }

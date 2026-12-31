@@ -2,33 +2,35 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-RESOURCE_GROUP="${1:?Usage: infra/deploy.sh <resource-group> [app-name]}"
-APP_NAME="${2:-sdcc-translator-web}"
-API_SOURCE=../session_function
+STACK="${1:-huaqiao}"
+API=../session_function
+export AWS_REGION=us-east-2 AWS_PAGER=""
+
+output() {
+  aws cloudformation describe-stacks --stack-name "$STACK" \
+    --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text
+}
 
 echo "Building..."
 npm run build
-rm -rf "$API_SOURCE/dist"
-npm --prefix "$API_SOURCE" run build
+rm -rf "$API/dist"
+npm --prefix "$API" run build
 
-API=$(mktemp -d)
-trap 'rm -rf "$API"' EXIT
-cp -R "$API_SOURCE"/{host.json,package.json,package-lock.json,dist} "$API"
-(cd "$API" && npm ci --omit=dev --no-bin-links --no-audit --no-fund)
+echo "Creating or updating the $STACK stack..."
+aws cloudformation deploy --stack-name "$STACK" --template-file infra/site.yaml \
+  --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset
 
-echo "Creating or updating the static web app (Free plan) and its session storage..."
-URL=$(az deployment group create \
-  --resource-group "$RESOURCE_GROUP" \
-  --template-file infra/static-web-app.json \
-  --parameters name="$APP_NAME" \
-  --query properties.outputs.url.value --output tsv)
+echo "Uploading the session API..."
+TEMP=$(mktemp -d)
+trap 'rm -rf "$TEMP"' EXIT
+(cd "$API" && zip -qr "$TEMP/api.zip" package.json dist -x dist/local.js)
+FUNCTION=$(output Function)
+aws lambda update-function-code --function-name "$FUNCTION" --zip-file "fileb://$TEMP/api.zip" >/dev/null
+aws lambda wait function-updated-v2 --function-name "$FUNCTION"
 
-echo "Uploading dist/ and the session API..."
-TOKEN=$(az staticwebapp secrets list --name "$APP_NAME" --resource-group "$RESOURCE_GROUP" \
-  --query properties.apiKey --output tsv)
-BEFORE=$(node -e 'console.log(new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10))')
-SWA_CLI_DEPLOYMENT_TOKEN="$TOKEN" npm_config_before="$BEFORE" \
-  npx --yes @azure/static-web-apps-cli@2.1.0 deploy ./dist \
-  --api-location "$API" --api-language node --api-version 22 --env production
+echo "Uploading dist/..."
+BUCKET=$(output Bucket)
+aws s3 sync dist/assets "s3://$BUCKET/assets" --no-progress --cache-control "public, max-age=31536000, immutable"
+aws s3 sync dist "s3://$BUCKET" --exclude "assets/*" --no-progress --cache-control no-cache
 
-echo "Live at $URL"
+echo "Live at $(output Url)"
