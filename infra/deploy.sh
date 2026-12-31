@@ -15,6 +15,7 @@ npm --prefix web_app run build
 rm -rf session_function/dist
 npm --prefix session_function run build
 cargo build --release --manifest-path proxy/Cargo.toml
+cargo build --release --manifest-path gemini_backend/Cargo.toml
 
 echo "Creating or updating the $STACK stack..."
 aws cloudformation deploy --stack-name "$STACK" --template-file infra/stack.yaml \
@@ -28,10 +29,11 @@ FUNCTION=$(output Function)
 aws lambda update-function-code --function-name "$FUNCTION" --zip-file "fileb://$TEMP/api.zip" >/dev/null
 aws lambda wait function-updated-v2 --function-name "$FUNCTION"
 
-echo "Uploading the proxy..."
+echo "Uploading the server files..."
 FILES=$(output ServerFiles)
 aws s3 cp proxy/target/release/proxy "s3://$FILES/proxy" --no-progress
-aws s3 cp infra/setup.sh "s3://$FILES/setup.sh" --no-progress
+aws s3 cp gemini_backend/target/release/gemini_backend "s3://$FILES/gemini_backend" --no-progress
+aws s3 cp infra "s3://$FILES" --recursive --exclude "*" --include "setup-*.sh" --no-progress
 
 echo "Uploading the site..."
 BUCKET=$(output Bucket)

@@ -9,7 +9,7 @@ use tokio::sync::{Mutex as AsyncMutex, Notify};
 use crate::backend::{Backend, Link};
 use crate::engine;
 
-const TALK_START: u8 = 1;
+pub const TALK_START: u8 = 1;
 const AUDIO: u8 = 2;
 const TALK_END: u8 = 3;
 const HELLO: u8 = 4;
@@ -76,16 +76,12 @@ impl Backend for Conversations {
 }
 
 impl Conversations {
-    pub fn new(engine: &str) -> Self {
+    pub fn new(engine: &str, talked: Arc<Notify>) -> Self {
         Self {
             engine: engine.into(),
             rooms: Arc::default(),
-            talked: Arc::default(),
+            talked,
         }
-    }
-
-    pub async fn talked(&self) {
-        self.talked.notified().await;
     }
 
     async fn serve(

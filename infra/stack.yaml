@@ -7,9 +7,14 @@ Parameters:
   ServerImage:
     Type: String
     Default: ""
+  ServerEngine:
+    Type: String
+    Default: hy-simulmt
+    AllowedValues: [hy-simulmt, gemini]
 
 Conditions:
   HasServer: !Not [!Equals [!Ref ServerType, ""]]
+  UsesGemini: !Equals [!Ref ServerEngine, gemini]
 
 Mappings:
   ManagedPolicy:
@@ -161,6 +166,9 @@ Resources:
               - Effect: Allow
                 Action: s3:GetObject
                 Resource: !Sub ${ServerFiles.Arn}/*
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/gemini-key
 
   ServerProfile:
     Type: AWS::IAM::InstanceProfile
@@ -190,15 +198,15 @@ Resources:
       SecurityGroupIds: [!GetAtt ServerAccess.GroupId]
       MetadataOptions: { HttpTokens: required }
       BlockDeviceMappings:
-        - DeviceName: /dev/sda1
-          Ebs: { VolumeType: gp3, VolumeSize: 130, Encrypted: true }
+        - DeviceName: !If [UsesGemini, /dev/xvda, /dev/sda1]
+          Ebs: { VolumeType: gp3, VolumeSize: !If [UsesGemini, 8, 130], Encrypted: true }
       Tags:
         - { Key: Name, Value: !Ref AWS::StackName }
       UserData:
         Fn::Base64: !Sub |
           #!/bin/bash
           shutdown -P +120
-          aws s3 cp s3://${ServerFiles}/setup.sh /root/setup.sh && bash /root/setup.sh ${ServerFiles}
+          aws s3 cp s3://${ServerFiles}/setup-${ServerEngine}.sh /root/setup.sh && bash /root/setup.sh ${ServerFiles} ${AWS::StackName} ${AWS::Region}
 
   ServerOrigin:
     Type: AWS::CloudFront::VpcOrigin

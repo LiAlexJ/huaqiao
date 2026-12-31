@@ -5,10 +5,12 @@ mod engine;
 mod ws_backend;
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use clap::Parser;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Notify;
 use tokio::time::timeout;
 use tokio_tungstenite::accept_hdr_async_with_config;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
@@ -47,7 +49,6 @@ struct Args {
     #[arg(
         long,
         value_name = "MINUTES",
-        requires = "engine",
         help = "Exit after this long with nobody talking"
     )]
     idle_exit: Option<u64>,
@@ -60,13 +61,21 @@ async fn main() {
         .await
         .unwrap_or_else(|err| panic!("couldn't listen on {}: {err}", args.listen));
     println!("Proxy on ws://{}/connect", args.listen);
-    if let Some(url) = &args.backend {
-        return accept(listener, WsBackend::new(url)).await;
+    let talked = Arc::new(Notify::new());
+    let idle = idle(args.idle_exit, talked.clone());
+    match (args.backend, args.engine) {
+        (Some(url), _) => run(listener, WsBackend::new(&url, talked), idle).await,
+        (None, engine) => {
+            let engine = engine.unwrap_or_default();
+            run(listener, Conversations::new(&engine, talked), idle).await;
+        }
     }
-    let conversations = Conversations::new(&args.engine.unwrap_or_default());
+}
+
+async fn run<B: Backend>(listener: TcpListener, backend: B, idle: impl Future<Output = ()>) {
     tokio::select! {
-        () = accept(listener, conversations.clone()) => {}
-        () = idle(args.idle_exit, conversations) => println!("Nobody has talked for a while, exiting"),
+        () = accept(listener, backend) => {}
+        () = idle => println!("Nobody has talked for a while, exiting"),
     }
 }
 
@@ -79,12 +88,12 @@ async fn accept<B: Backend>(listener: TcpListener, backend: B) {
     }
 }
 
-async fn idle(minutes: Option<u64>, conversations: Conversations) {
+async fn idle(minutes: Option<u64>, talked: Arc<Notify>) {
     let Some(minutes) = minutes else {
         return std::future::pending().await;
     };
     let limit = Duration::from_secs(minutes * 60);
-    while timeout(limit, conversations.talked()).await.is_ok() {}
+    while timeout(limit, talked.notified()).await.is_ok() {}
 }
 
 async fn serve<B: Backend>(tcp: TcpStream, backend: B) {

@@ -3,13 +3,18 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 STACK=huaqiao
-IMAGE=/aws/service/deeplearning/ami/x86_64/base-oss-nvidia-driver-gpu-ubuntu-24.04/latest/ami-id
+GEMINI_KEY=/$STACK/gemini-key
 export AWS_REGION=us-east-2 AWS_PAGER=""
+
+usage() {
+  echo "Usage: infra/server.sh create gemini|hy-simulmt, or on|off|delete"
+  exit 1
+}
 
 set_server() {
   aws cloudformation deploy --stack-name "$STACK" --template-file stack.yaml \
     --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset \
-    --parameter-overrides "ServerType=$1" "ServerImage=$2"
+    --parameter-overrides "$@"
 }
 
 server_id() {
@@ -39,8 +44,22 @@ wait_until_ready() {
 
 case "${1:-}" in
   create)
-    image=$(aws ssm get-parameter --name "$IMAGE" --query Parameter.Value --output text)
-    set_server "${2:-g6e.2xlarge}" "$image"
+    case "${2:-}" in
+      gemini)
+        type=t3.micro
+        image=/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+        key=$(sed -n 's/^GEMINI_API_KEY=//p' ../gemini_backend/.env)
+        aws ssm put-parameter --name "$GEMINI_KEY" --type SecureString --overwrite \
+          --value "file://"<(printf %s "$key") >/dev/null
+        ;;
+      hy-simulmt)
+        type=g6e.2xlarge
+        image=/aws/service/deeplearning/ami/x86_64/base-oss-nvidia-driver-gpu-ubuntu-24.04/latest/ami-id
+        ;;
+      *) usage ;;
+    esac
+    image=$(aws ssm get-parameter --name "$image" --query Parameter.Value --output text)
+    set_server "ServerEngine=$2" "ServerType=${3:-$type}" "ServerImage=$image"
     wait_until_ready
     ;;
   on)
@@ -54,10 +73,8 @@ case "${1:-}" in
     echo "The server is off."
     ;;
   delete)
-    set_server "" ""
+    set_server ServerType= ServerImage=
+    aws ssm delete-parameter --name "$GEMINI_KEY" 2>/dev/null || true
     ;;
-  *)
-    echo "Usage: infra/server.sh create|on|off|delete"
-    exit 1
-    ;;
+  *) usage ;;
 esac

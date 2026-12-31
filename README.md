@@ -38,13 +38,14 @@ GEMINI=1 ./run_local.sh
 Everything runs on AWS in `us-east-2`. Needs Node, Rust, the AWS CLI, signed in (`aws login`), and `npm install` done in `web_app` and `session_function`.
 
 ```sh
-infra/deploy.sh   # the site, the session API and the proxy
+infra/deploy.sh   # the site, the session API and the server's files
 ```
 
-The site and session API stay within the always-free tier. The translation server costs about $2.24 an hour while it's on, so it has its own switch:
+The site and session API stay within the always-free tier. The translation server has its own switch. It costs about $2.24 an hour while it's on, or about 2 cents with Gemini, plus what Google charges:
 
 ```sh
-infra/server.sh create   # first time only: makes the server and installs the engine
+infra/server.sh create gemini       # first time only: makes the server
+infra/server.sh create hy-simulmt   # or this one, which needs a GPU
 infra/server.sh on       # tells you when it's ready
 infra/server.sh off      # it also turns itself off after 30 minutes without talking
 infra/server.sh delete   # removes the server and its disk

@@ -4,6 +4,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
+use tokio::sync::Notify;
 use tokio::sync::mpsc::{self, Receiver, UnboundedSender};
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
@@ -12,6 +13,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_with_conf
 
 use crate::MAX_MESSAGE_BYTES;
 use crate::backend::{Backend, Link};
+use crate::conversation::TALK_START;
 
 const QUEUE_LENGTH: usize = 64;
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -21,12 +23,14 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 #[derive(Clone)]
 pub struct WsBackend {
     url: Arc<str>,
+    talked: Arc<Notify>,
 }
 
 impl WsBackend {
-    pub fn new(url: &str) -> Self {
+    pub fn new(url: &str, talked: Arc<Notify>) -> Self {
         Self {
             url: url.trim_end_matches('/').into(),
+            talked,
         }
     }
 }
@@ -40,7 +44,7 @@ impl Backend for WsBackend {
             .ok()?;
         let (to_phone, from_backend) = mpsc::unbounded_channel();
         let (to_backend, from_phone) = mpsc::channel(QUEUE_LENGTH);
-        tokio::spawn(forward(socket, from_phone, to_phone));
+        tokio::spawn(forward(socket, from_phone, to_phone, self.talked.clone()));
         Some(Link {
             to_backend,
             from_backend,
@@ -52,6 +56,7 @@ async fn forward(
     mut socket: Socket,
     mut from_phone: Receiver<Bytes>,
     to_phone: UnboundedSender<Bytes>,
+    talked: Arc<Notify>,
 ) {
     loop {
         tokio::select! {
@@ -60,6 +65,9 @@ async fn forward(
                     let _ = timeout(CLOSE_TIMEOUT, socket.close(None)).await;
                     return;
                 };
+                if bytes.first() == Some(&TALK_START) {
+                    talked.notify_one();
+                }
                 if socket.send(Message::Binary(bytes)).await.is_err() {
                     return;
                 }
