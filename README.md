@@ -27,6 +27,12 @@ To run the proxy locally too, which needs Rust, give it the address of a SimulIn
 ENGINE=127.0.0.1:8090 ./run_local.sh
 ```
 
+Until that engine has a GPU to run on, Google's Gemini can stand in. Put `GEMINI_API_KEY=...` in `gemini_backend/.env`, then:
+
+```sh
+GEMINI=1 ./run_local.sh
+```
+
 ## Deploy
 
 Everything runs on AWS in `us-east-2`. Needs Node, Rust, the AWS CLI, signed in (`aws login`), and `npm install` done in `web_app` and `session_function`.
@@ -51,4 +57,5 @@ The server picks up a new proxy the next time it's turned on.
 - `web_app/`: the React app
 - `session_function/`: the session API that creates and joins conversations
 - `proxy/`: connects the two phones to the translation engine, Tencent's [Hy-SimulMT](https://github.com/Tencent-Hunyuan/Hy-SimulMT)
+- `gemini_backend/`: a stopgap that translates with Gemini
 - `infra/`: the AWS setup

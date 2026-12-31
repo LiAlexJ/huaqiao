@@ -2,6 +2,7 @@ mod backend;
 mod connection;
 mod conversation;
 mod engine;
+mod ws_backend;
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -16,8 +17,9 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use backend::Backend;
 use conversation::Conversations;
+use ws_backend::WsBackend;
 
-const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+pub const MAX_MESSAGE_BYTES: usize = 64 * 1024;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Parser)]
@@ -31,12 +33,21 @@ struct Args {
     #[arg(
         long,
         value_name = "HOST:PORT",
+        required_unless_present = "backend",
         help = "The SimulInfer server that runs Hy-SimulMT"
     )]
-    engine: String,
+    engine: Option<String>,
+    #[arg(
+        long,
+        value_name = "URL",
+        conflicts_with = "engine",
+        help = "A backend that handles the whole conversation, e.g. ws://127.0.0.1:7000"
+    )]
+    backend: Option<String>,
     #[arg(
         long,
         value_name = "MINUTES",
+        requires = "engine",
         help = "Exit after this long with nobody talking"
     )]
     idle_exit: Option<u64>,
@@ -49,7 +60,10 @@ async fn main() {
         .await
         .unwrap_or_else(|err| panic!("couldn't listen on {}: {err}", args.listen));
     println!("Proxy on ws://{}/connect", args.listen);
-    let conversations = Conversations::new(&args.engine);
+    if let Some(url) = &args.backend {
+        return accept(listener, WsBackend::new(url)).await;
+    }
+    let conversations = Conversations::new(&args.engine.unwrap_or_default());
     tokio::select! {
         () = accept(listener, conversations.clone()) => {}
         () = idle(args.idle_exit, conversations) => println!("Nobody has talked for a while, exiting"),

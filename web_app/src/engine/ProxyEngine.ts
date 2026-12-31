@@ -1,8 +1,8 @@
 import { speechTag } from "../lang";
 import { getAudioContext, unlockAudio } from "./audio";
 import { Capture } from "./Capture";
-import { helloMessage, rememberSeq } from "./hello";
-import { AUDIO, AUDIO_HEADER, FLOOR, FLOOR_DENIED, FLOOR_FREE } from "./messages";
+import { helloMessage } from "./hello";
+import { FLOOR, FLOOR_DENIED, FLOOR_FREE } from "./messages";
 import { Player } from "./Player";
 import { ProxyConnection } from "./ProxyConnection";
 import type { ConversationOptions, EngineEvent, TranslatorEngine } from "./types";
@@ -21,13 +21,11 @@ export class ProxyEngine implements TranslatorEngine {
   private playingId: string | null = null;
   private partnerTalking = false;
   private played = 0;
-  private sessionId = "";
 
   async connect(options: ConversationOptions): Promise<void> {
     this.connection?.close();
     this.ready = false;
     this.emit({ type: "status", state: "connecting" });
-    this.sessionId = options.sessionId;
     this.connection = new ProxyConnection(PROXY_URL, options.sessionId, {
       onReady: () => {
         this.ready = true;
@@ -107,9 +105,6 @@ export class ProxyEngine implements TranslatorEngine {
 
   private receive(data: ArrayBuffer): void {
     const bytes = new Uint8Array(data);
-    if (bytes[0] === AUDIO && bytes.length >= AUDIO_HEADER) {
-      rememberSeq(this.sessionId, new DataView(data).getUint32(1));
-    }
     if (bytes[0] !== FLOOR) {
       this.player?.play(data);
       return;

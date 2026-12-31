@@ -18,7 +18,6 @@ class CaptureProcessor extends AudioWorkletProcessor {
   private filled = 0;
   private view = this.freshView();
   private offset = AUDIO_HEADER;
-  private seq = 1;
 
   constructor() {
     super();
@@ -54,7 +53,6 @@ class CaptureProcessor extends AudioWorkletProcessor {
   }
 
   private flush(): void {
-    this.view.setUint32(1, this.seq++);
     const data = this.view.buffer as ArrayBuffer;
     this.port.postMessage({ data, length: this.offset }, [data]);
     this.view = this.freshView();

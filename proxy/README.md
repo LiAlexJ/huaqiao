@@ -5,3 +5,5 @@ Connects the two phones in a conversation, lets one person talk at a time, and s
 ```sh
 cargo run -- --engine 127.0.0.1:8090   # ws://127.0.0.1:8080/connect
 ```
+
+`--backend ws://127.0.0.1:7000` uses `../gemini_backend` instead.

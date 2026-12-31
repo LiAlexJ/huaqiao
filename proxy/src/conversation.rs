@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use bytes::{BufMut, Bytes, BytesMut};
@@ -20,11 +20,9 @@ const FLOOR_TAKEN: Bytes = Bytes::from_static(&[FLOOR, 1]);
 const FLOOR_DENIED: Bytes = Bytes::from_static(&[FLOOR, 2]);
 const REPLY_END: Bytes = Bytes::from_static(&[TALK_END]);
 
-const HELLO_BYTES: usize = 26;
-const AUDIO_HEADER: usize = 5;
+const HELLO_BYTES: usize = 22;
 const PEOPLE: usize = 2;
 const PHONE_QUEUE: usize = 64;
-const REPLAY_MESSAGES: usize = 256;
 
 type PersonId = [u8; 16];
 
@@ -46,8 +44,6 @@ struct Person {
     chinese: bool,
     phone: Option<UnboundedSender<Bytes>>,
     connection: u32,
-    seq: u32,
-    replay: VecDeque<(u32, Bytes)>,
     replies: usize,
     reply: Arc<AsyncMutex<()>>,
 }
@@ -55,7 +51,6 @@ struct Person {
 struct Hello {
     person: PersonId,
     chinese: bool,
-    last_seq: u32,
 }
 
 struct Turn {
@@ -114,9 +109,9 @@ impl Conversations {
         while let Some(message) = from_phone.recv().await {
             match message[0] {
                 TALK_START => speech = self.start_turn(&session_id, me),
-                AUDIO if message.len() > AUDIO_HEADER => {
+                AUDIO if message.len() > 1 => {
                     if let Some(speech) = &speech {
-                        let _ = speech.send(message.slice(AUDIO_HEADER..));
+                        let _ = speech.send(message.slice(1..));
                     }
                 }
                 TALK_END => {
@@ -191,11 +186,6 @@ impl Room {
         person.chinese = hello.chinese;
         person.phone = Some(phone);
         person.connection += 1;
-        for (seq, message) in &person.replay {
-            if *seq > hello.last_seq {
-                person.send(message.clone());
-            }
-        }
         if partner_talking || person.replies > 0 {
             person.send(FLOOR_TAKEN);
         }
@@ -280,25 +270,16 @@ impl Person {
             chinese: hello.chinese,
             phone: None,
             connection: 0,
-            seq: hello.last_seq,
-            replay: VecDeque::new(),
             replies: 0,
             reply: Arc::default(),
         }
     }
 
-    fn play(&mut self, pcm: &[u8]) {
-        self.seq += 1;
-        let mut message = BytesMut::with_capacity(AUDIO_HEADER + pcm.len());
+    fn play(&self, pcm: &[u8]) {
+        let mut message = BytesMut::with_capacity(1 + pcm.len());
         message.put_u8(AUDIO);
-        message.put_u32(self.seq);
         message.put_slice(pcm);
-        let message = message.freeze();
-        if self.replay.len() == REPLAY_MESSAGES {
-            self.replay.pop_front();
-        }
-        self.replay.push_back((self.seq, message.clone()));
-        self.send(message);
+        self.send(message.freeze());
     }
 
     fn send(&self, message: Bytes) {
@@ -321,7 +302,6 @@ impl Hello {
                 b"en" => false,
                 _ => return None,
             },
-            last_seq: u32::from_be_bytes(message[22..].try_into().ok()?),
         })
     }
 }
