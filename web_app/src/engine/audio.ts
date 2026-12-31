@@ -67,7 +67,7 @@ export function unlockAudio(): void {
 
   const ctx = getAudioContext();
   if (!ctx) return;
-  if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+  if (ctx.state !== "running") void ctx.resume().catch(() => {});
   try {
     const source = ctx.createBufferSource();
     source.buffer = ctx.createBuffer(1, 1, 22050);
@@ -76,15 +76,19 @@ export function unlockAudio(): void {
   } catch {}
 }
 
+export async function resumeAudio(): Promise<void> {
+  const ctx = getAudioContext();
+  if (!ctx) throw new Error("This browser has no Web Audio");
+  if (ctx.state !== "running") await ctx.resume();
+}
+
 export async function playTestSound(): Promise<boolean> {
   const ctx = getAudioContext();
   if (!ctx) return false;
-  if (ctx.state === "suspended") {
-    try {
-      await ctx.resume();
-    } catch {
-      return false;
-    }
+  try {
+    await resumeAudio();
+  } catch {
+    return false;
   }
   const start = ctx.currentTime + 0.02;
   for (const [index, frequency] of [660, 880].entries()) {

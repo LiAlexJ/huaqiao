@@ -1,10 +1,11 @@
 import { ProxyEngine } from "../engine/ProxyEngine";
-import type { ConversationOptions, EngineEvent, Lang, TranslatorEngine } from "../engine/types";
-import { paths } from "../lang";
+import type { ConversationOptions, EngineEvent, TranslatorEngine } from "../engine/types";
+import { otherLang } from "../lang";
 import type { LoggedEvent } from "../state/latency";
 import { initialEngineState, reduceEngineEvent, type EngineState } from "../state/transcript";
+import { forgetJoinToken, joinUrl } from "../url";
 import { forgetSession, loadSession, saveSession, type SavedSession } from "./savedSession";
-import { createSessionApi, SessionApiError, type SessionApi, type SessionResponse } from "./SessionApi";
+import { createSessionApi, SessionApiError, type Person, type SessionResponse } from "./SessionApi";
 
 const MAX_LOGGED_EVENTS = 500;
 const POLL_MS = 2000;
@@ -15,47 +16,38 @@ export interface SessionInfo extends ConversationOptions {
   joinUrl?: string;
 }
 
-export interface InviteInfo {
+export interface Invite extends Person {
   token: string;
-  hostName: string;
-  hostLang: Lang;
 }
 
-export type SetupPhase = "idle" | "working" | "ready" | "failed";
-
 export interface StoreSnapshot {
-  readonly engine: EngineState;
+  readonly opening: boolean;
+  readonly failed: "open" | "host" | "join" | null;
+  readonly invite: Invite | null;
   readonly session: SessionInfo | null;
-  readonly invite: InviteInfo | null;
-  readonly setup: SetupPhase;
   readonly started: boolean;
+  readonly engine: EngineState;
 }
 
 const INITIAL_SNAPSHOT: StoreSnapshot = {
-  engine: initialEngineState,
-  session: null,
+  opening: false,
+  failed: null,
   invite: null,
-  setup: "idle",
+  session: null,
   started: false,
+  engine: initialEngineState,
 };
 
 export class SessionStore {
   private snapshot: StoreSnapshot = INITIAL_SNAPSHOT;
   private readonly listeners = new Set<() => void>();
-  private readonly api: SessionApi;
+  private readonly api = createSessionApi();
   private engine: TranslatorEngine | null = null;
   private saved: SavedSession | null = null;
+  private hosting: Person | null = null;
+  private joining = false;
   private stopWatching: (() => void) | null = null;
-  private unsubscribeEngine: (() => void) | null = null;
   private log: readonly LoggedEvent[] = [];
-  private task: Promise<void> | null = null;
-  private taskKey: string | null = null;
-  private retainCount = 0;
-  private disposeTimer: ReturnType<typeof setTimeout> | null = null;
-
-  constructor() {
-    this.api = createSessionApi();
-  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -70,145 +62,77 @@ export class SessionStore {
     return this.log;
   }
 
-  ensureEngine(): TranslatorEngine {
-    if (this.engine) return this.engine;
-    const engine = new ProxyEngine();
-    this.engine = engine;
+  async open(token: string | null): Promise<void> {
+    const saved = token ? null : loadSession();
+    if (!token && !saved) return;
+    this.update({ opening: true, failed: null });
     try {
-      this.unsubscribeEngine = engine.subscribe((event) => this.handleEvent(engine, event));
+      if (token) {
+        const { host } = await this.api.getInvite(token);
+        this.update({ invite: { token, ...host } });
+      } else if (saved) {
+        await this.resume(saved);
+      }
     } catch (error) {
-      this.reportFailure(error);
+      console.error(error);
+      this.update({ failed: "open" });
     }
-    return engine;
+    this.update({ opening: false });
   }
 
-  dispose(): void {
-    const engine = this.engine;
-    const saved = this.saved;
-    this.engine = null;
-    this.saved = null;
-    this.unsubscribeEngine?.();
-    this.unsubscribeEngine = null;
-    this.stopWatching?.();
-    this.stopWatching = null;
-    this.task = null;
-    this.taskKey = null;
-    this.log = [];
-    if (engine) void this.callAsync(() => engine.stop(), false);
-    if (saved) {
-      forgetSession();
-      void this.callAsync(() => this.api.endSession(saved.sessionId, saved.key), false);
-    }
-    this.snapshot = INITIAL_SNAPSHOT;
-    this.notify();
-  }
-
-  retain(): void {
-    this.retainCount += 1;
-    if (this.disposeTimer !== null) {
-      clearTimeout(this.disposeTimer);
-      this.disposeTimer = null;
-    }
-  }
-
-  release(): void {
-    this.retainCount = Math.max(0, this.retainCount - 1);
-    if (this.retainCount > 0 || this.disposeTimer !== null) return;
-    this.disposeTimer = setTimeout(() => {
-      this.disposeTimer = null;
-      if (this.retainCount === 0) this.dispose();
-    }, 0);
-  }
-
-  createHostSession(input: { myName: string; myLang: Lang }): Promise<void> {
-    const current = this.snapshot.session;
-    if (current?.role === "host" && current.joinUrl) return Promise.resolve();
-    if (this.task && this.taskKey === "host" && this.snapshot.setup !== "failed") return this.task;
-
-    const engine = this.ensureEngine();
-    this.update({ setup: "working" });
-    const task = (async () => {
-      try {
-        const { saved, session } = await this.openHostSession(input);
-        if (engine !== this.engine) return;
-        this.begin(saved, session, { setup: "ready" });
-        void this.callAsync(() => engine.connect(toOptions(session)));
-      } catch (error) {
-        if (engine !== this.engine) return;
-        console.error(error);
-        this.update({ setup: "failed" });
+  async host(me: Person): Promise<void> {
+    const peer = this.snapshot.engine.peer.status;
+    if (peer === "joined" || peer === "left") return;
+    if (this.hosting?.name === me.name && this.hosting.lang === me.lang) return;
+    this.leave();
+    this.hosting = me;
+    this.update({ failed: null });
+    try {
+      const { sessionId, key, inviteToken } = await this.api.createSession(me);
+      if (this.hosting !== me) {
+        void this.callAsync(() => this.api.endSession(sessionId, key), false);
+        return;
       }
-    })();
-    this.task = task;
-    this.taskKey = "host";
-    return task;
-  }
-
-  resolveInvite(token: string): Promise<void> {
-    const key = `invite:${token}`;
-    if (this.task && this.taskKey === key && this.snapshot.setup !== "failed") return this.task;
-
-    const engine = this.ensureEngine();
-    this.update({ setup: "working", invite: null });
-    const task = (async () => {
-      try {
-        const found = await this.api.getInvite(token);
-        if (engine !== this.engine) return;
-        this.update({ invite: { token, hostName: found.host.name, hostLang: found.host.lang }, setup: "ready" });
-      } catch (error) {
-        if (engine !== this.engine) return;
-        console.error(error);
-        this.update({ setup: "failed" });
-      }
-    })();
-    this.task = task;
-    this.taskKey = key;
-    return task;
-  }
-
-  async joinAndStart(input: { myName: string; myLang: Lang }): Promise<string> {
-    const invite = this.snapshot.invite;
-    if (!invite) throw new Error("Open an invite before joining it");
-    const engine = this.ensureEngine();
-    this.call(() => engine.prepareAudio());
-    const joined = await this.api.joinSession(invite.token, { name: input.myName, lang: input.myLang });
-    if (engine !== this.engine) {
-      void this.callAsync(() => this.api.endSession(joined.sessionId, joined.key), false);
-      throw new Error("The conversation closed while joining");
+      this.begin(
+        { sessionId, key, started: false },
+        { sessionId, role: "host", myName: me.name, myLang: me.lang, joinUrl: joinUrl(inviteToken) },
+        { type: "peer", status: "waiting" },
+      );
+    } catch (error) {
+      if (this.hosting !== me) return;
+      console.error(error);
+      this.hosting = null;
+      this.update({ failed: "host" });
     }
-    const session: SessionInfo = {
-      sessionId: joined.sessionId,
-      role: "guest",
-      myLang: input.myLang,
-      myName: input.myName,
-    };
-    this.begin({ sessionId: joined.sessionId, role: "guest", key: joined.key }, session, { started: true });
-    void this.callAsync(async () => {
-      await engine.connect(toOptions(session));
-      if (engine !== this.engine) return;
-      engine.setMicPaused(true);
-      await engine.startConversation();
-    });
-    return joined.sessionId;
   }
 
-  resumeFromUrl(options: ConversationOptions): boolean {
-    const current = this.snapshot.session;
-    if (current && current.sessionId === options.sessionId && current.role === options.role) return true;
-    const saved = loadSession();
-    if (!saved || saved.sessionId !== options.sessionId || saved.role !== options.role) return false;
-    const engine = this.ensureEngine();
-    this.begin(saved, { ...options }, { setup: "ready", started: false });
-    void this.callAsync(() => engine.connect(toOptions(options)));
-    return true;
+  async join(name: string): Promise<void> {
+    const { invite, session } = this.snapshot;
+    if (!invite || session || this.joining) return;
+    const me: Person = { name, lang: otherLang(invite.lang) };
+    this.joining = true;
+    this.update({ failed: null });
+    try {
+      const { sessionId, key, host } = await this.api.joinSession(invite.token, me);
+      forgetJoinToken();
+      this.begin(
+        { sessionId, key, started: false },
+        { sessionId, role: "guest", myName: me.name, myLang: me.lang },
+        { type: "peer", status: "joined", name: host.name },
+      );
+    } catch (error) {
+      console.error(error);
+      this.update({ failed: isRefused(error) ? "open" : "join" });
+    }
+    this.joining = false;
   }
 
-  startTalking(): void {
-    const engine = this.engine;
-    if (!engine) return;
+  start(): void {
+    const { session } = this.snapshot;
+    if (!session) return;
+    const engine = this.engine ?? this.connect(session);
     this.call(() => engine.prepareAudio());
     this.call(() => engine.setMicPaused(true));
-    this.update({ started: true });
     void this.callAsync(() => engine.startConversation());
   }
 
@@ -217,71 +141,109 @@ export class SessionStore {
     if (engine) this.call(() => engine.setMicPaused(paused));
   }
 
-  private async openHostSession(input: {
-    myName: string;
-    myLang: Lang;
-  }): Promise<{ saved: SavedSession; session: SessionInfo }> {
-    const saved = loadSession();
-    if (saved?.role === "host") {
-      const found = await this.api.getSession(saved.sessionId, saved.key).catch(() => null);
-      if (found?.inviteToken && found.status !== "ended") {
-        return { saved, session: hostSession(found.sessionId, found.inviteToken, found.host.name, found.host.lang) };
-      }
-    }
-    const created = await this.api.createSession({ name: input.myName, lang: input.myLang });
-    return {
-      saved: { sessionId: created.sessionId, role: "host", key: created.key },
-      session: hostSession(created.sessionId, created.inviteToken, input.myName, input.myLang),
-    };
+  end(): void {
+    this.update({ invite: null, failed: null });
+    this.leave();
   }
 
-  private begin(saved: SavedSession, session: SessionInfo, patch: Partial<StoreSnapshot>): void {
+  private async resume(saved: SavedSession): Promise<void> {
+    const found = await this.find(saved);
+    if (!found || found.status === "ended") {
+      forgetSession();
+      return;
+    }
+    const { sessionId, role, inviteToken } = found;
+    const me = role === "guest" && found.guest ? found.guest : found.host;
+    if (role === "host") this.hosting = me;
+    this.begin(
+      saved,
+      { sessionId, role, myName: me.name, myLang: me.lang, joinUrl: inviteToken && joinUrl(inviteToken) },
+      peerEvent(found),
+    );
+    if (saved.started) this.start();
+  }
+
+  private begin(saved: SavedSession, session: SessionInfo, peer: PeerEvent): void {
     this.saved = saved;
     saveSession(saved);
-    this.update({ ...patch, session });
+    this.update({ session });
+    this.emit(peer);
     this.watch(saved);
   }
 
-  private watch(saved: SavedSession): void {
+  private connect(session: SessionInfo): TranslatorEngine {
+    const engine = new ProxyEngine();
+    this.engine = engine;
+    engine.subscribe((event) => {
+      if (engine === this.engine) this.emit(event);
+    });
+    if (this.saved) saveSession({ ...this.saved, started: true });
+    this.update({ started: true });
+    void this.callAsync(() => engine.connect(session));
+    return engine;
+  }
+
+  private leave(): void {
+    const { engine, saved } = this;
+    this.engine = null;
+    this.saved = null;
+    this.hosting = null;
     this.stopWatching?.();
+    this.stopWatching = null;
+    this.log = [];
+    forgetSession();
+    if (engine) void this.callAsync(() => engine.stop(), false);
+    if (saved) void this.callAsync(() => this.api.endSession(saved.sessionId, saved.key), false);
+    this.update({ session: null, started: false, engine: initialEngineState });
+  }
+
+  private watch(saved: SavedSession): void {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let last = "";
+    const wait = () => {
+      timer = setTimeout(() => void poll(), POLL_MS);
+    };
     const poll = async () => {
       const event = await this.checkPeer(saved);
       if (stopped) return;
-      if (event) {
-        const signature = JSON.stringify(event);
-        if (signature !== last) {
-          last = signature;
-          this.emit(event);
-        }
-        if (event.status === "left") {
-          const engine = this.engine;
-          if (engine) void this.callAsync(() => engine.stop(), false);
+      const known = this.snapshot.engine.peer.status;
+      if (event?.status === "left") {
+        this.saved = null;
+        if (known === "waiting") {
+          this.end();
           return;
         }
+        this.emit(event);
+        const engine = this.engine;
+        if (engine) void this.callAsync(() => engine.stop(), false);
+        return;
       }
-      timer = setTimeout(() => void poll(), POLL_MS);
+      if (event && event.status !== known) this.emit(event);
+      wait();
     };
     this.stopWatching = () => {
       stopped = true;
       clearTimeout(timer);
     };
-    void poll();
+    wait();
   }
 
   private async checkPeer(saved: SavedSession): Promise<PeerEvent | null> {
     try {
-      return peerEvent(await this.api.getSession(saved.sessionId, saved.key));
-    } catch (error) {
-      const gone = error instanceof SessionApiError && (error.status === 401 || error.status === 404);
-      return gone ? { type: "peer", status: "left" } : null;
+      const found = await this.find(saved);
+      return found ? peerEvent(found) : { type: "peer", status: "left" };
+    } catch {
+      return null;
     }
   }
 
-  private handleEvent(source: TranslatorEngine, event: EngineEvent): void {
-    if (source === this.engine) this.emit(event);
+  private async find({ sessionId, key }: SavedSession): Promise<SessionResponse | null> {
+    try {
+      return await this.api.getSession(sessionId, key);
+    } catch (error) {
+      if (isRefused(error)) return null;
+      throw error;
+    }
   }
 
   private emit(event: EngineEvent): void {
@@ -308,47 +270,22 @@ export class SessionStore {
 
   private reportFailure(error: unknown): void {
     console.error(error);
-    this.update({
-      engine: reduceEngineEvent(this.snapshot.engine, {
-        type: "status",
-        state: "error",
-        error: "unknown",
-      }),
-    });
+    this.emit({ type: "status", state: "error", error: "unknown" });
   }
 
   private update(patch: Partial<StoreSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...patch };
-    this.notify();
-  }
-
-  private notify(): void {
     for (const listener of [...this.listeners]) listener();
   }
-}
-
-function hostSession(sessionId: string, inviteToken: string, myName: string, myLang: Lang): SessionInfo {
-  return {
-    sessionId,
-    role: "host",
-    myName,
-    myLang,
-    joinUrl: new URL(paths.join(inviteToken), window.location.origin).href,
-  };
 }
 
 function peerEvent(found: SessionResponse): PeerEvent {
   if (found.status === "ended") return { type: "peer", status: "left" };
   const peer = found.role === "host" ? found.guest : found.host;
   if (found.status === "waiting" || !peer) return { type: "peer", status: "waiting" };
-  return { type: "peer", status: "joined", name: peer.name, lang: peer.lang };
+  return { type: "peer", status: "joined", name: peer.name };
 }
 
-function toOptions(session: ConversationOptions): ConversationOptions {
-  return {
-    sessionId: session.sessionId,
-    role: session.role,
-    myLang: session.myLang,
-    myName: session.myName,
-  };
+function isRefused(error: unknown): boolean {
+  return error instanceof SessionApiError && [401, 404, 409].includes(error.status);
 }

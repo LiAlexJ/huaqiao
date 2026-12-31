@@ -1,33 +1,51 @@
-import { useId } from "react";
+import { Check } from "lucide-react";
+import { useId, useRef, useState } from "react";
 import { MAX_NAME_LENGTH } from "../hooks/useSettings";
 import { useT } from "../i18n/context";
-import styles from "./NameField.module.css";
+import styles from "./Field.module.css";
 
-export function NameField({ value, onChange }: { value: string; onChange: (name: string) => void }) {
+export function NameField({ value, onCommit }: { value: string; onCommit: (name: string) => void }) {
   const t = useT();
   const inputId = useId();
-  const helpId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState(value);
+  const name = draft.trim();
+
   return (
-    <div className={styles.field}>
+    <form
+      className={styles.field}
+      onSubmit={(event) => {
+        event.preventDefault();
+        input.current?.blur();
+      }}
+    >
       <label htmlFor={inputId} className={styles.label}>
         {t("name.label")}
       </label>
-      <input
-        id={inputId}
-        className={styles.input}
-        type="text"
-        value={value}
-        maxLength={MAX_NAME_LENGTH}
-        autoComplete="nickname"
-        autoCapitalize="words"
-        enterKeyHint="done"
-        spellCheck={false}
-        aria-describedby={helpId}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      <p id={helpId} className={styles.help}>
-        {t("name.help")}
-      </p>
-    </div>
+      <div className={styles.box}>
+        <input
+          ref={input}
+          id={inputId}
+          className={styles.input}
+          type="text"
+          value={draft}
+          maxLength={MAX_NAME_LENGTH}
+          autoComplete="nickname"
+          autoCapitalize="words"
+          enterKeyHint="done"
+          spellCheck={false}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={() => {
+            setDraft(name || value);
+            if (name) onCommit(name);
+          }}
+        />
+        {name !== "" && name !== value && (
+          <button type="submit" className={styles.done} aria-label={t("name.done")}>
+            <Check size={20} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </form>
   );
 }

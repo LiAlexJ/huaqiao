@@ -1,4 +1,4 @@
-import type { EngineEvent, Lang } from "../engine/types";
+import type { EngineEvent } from "../engine/types";
 
 type StatusEvent = Extract<EngineEvent, { type: "status" }>;
 type PeerEvent = Extract<EngineEvent, { type: "peer" }>;
@@ -10,7 +10,6 @@ export type PeerStatus = PeerEvent["status"];
 export interface PeerState {
   status: PeerStatus | "unknown";
   name?: string;
-  lang?: Lang;
 }
 
 export interface EngineState {
@@ -52,11 +51,7 @@ export function reduceEngineEvent(state: EngineState, event: EngineEvent): Engin
     case "peer":
       return {
         ...state,
-        peer: {
-          status: event.status,
-          name: event.name ?? state.peer.name,
-          lang: event.lang ?? state.peer.lang,
-        },
+        peer: { status: event.status, name: event.name ?? state.peer.name },
       };
 
     case "playing": {

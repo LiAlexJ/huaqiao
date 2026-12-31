@@ -2,26 +2,28 @@ import { Bug } from "lucide-react";
 import { useCallback, useState } from "react";
 import type { EngineEvent } from "../engine/types";
 import { useT } from "../i18n/context";
-import type { SessionStore } from "../session/SessionStore";
-import { useStoreSnapshot } from "../session/useSessionStore";
+import type { LoggedEvent } from "../state/latency";
 import styles from "./DebugPanel.module.css";
 import { Sheet } from "./Sheet";
 
 const LOG_ROWS = 100;
 
-export function DebugPanel({ store }: { store: SessionStore }) {
+export function DebugPanel({ log }: { log: readonly LoggedEvent[] }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
-  useStoreSnapshot(store);
-  const log = store.getEventLog();
   const start = log[0]?.at ?? 0;
 
   return (
     <>
-      <button type="button" className={styles.toggle} onClick={() => setOpen(true)} aria-haspopup="dialog">
+      <button
+        type="button"
+        className={styles.toggle}
+        onClick={() => setOpen(true)}
+        aria-haspopup="dialog"
+        aria-label={t("debug.title")}
+      >
         <Bug size={18} aria-hidden="true" />
-        {t("debug.open")}
       </button>
 
       <Sheet open={open} onClose={close} title={t("debug.title")} wide>

@@ -14,47 +14,24 @@
   color: var(--color-partner);
 }
 
-.idle {
-  color: var(--color-switch-off);
-}
-
 .bar {
   width: 3px;
   height: 100%;
   border-radius: 2px;
   background: currentColor;
   transform-origin: center;
-}
-
-.bar:nth-child(1) {
-  transform: scaleY(0.3);
-}
-.bar:nth-child(2) {
-  transform: scaleY(0.7);
-}
-.bar:nth-child(3) {
-  transform: scaleY(1);
-}
-.bar:nth-child(4) {
-  transform: scaleY(0.6);
-}
-.bar:nth-child(5) {
-  transform: scaleY(0.2);
-}
-
-.active .bar {
   animation: level 900ms ease-in-out infinite;
 }
-.active .bar:nth-child(2) {
+.bar:nth-child(2) {
   animation-delay: -150ms;
 }
-.active .bar:nth-child(3) {
+.bar:nth-child(3) {
   animation-delay: -300ms;
 }
-.active .bar:nth-child(4) {
+.bar:nth-child(4) {
   animation-delay: -450ms;
 }
-.active .bar:nth-child(5) {
+.bar:nth-child(5) {
   animation-delay: -600ms;
 }
 

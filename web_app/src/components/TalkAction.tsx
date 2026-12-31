@@ -1,25 +1,55 @@
 import { Mic } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cx } from "../cx";
-import styles from "./ControlBar.module.css";
+import { useT } from "../i18n/context";
+import type { StringKey } from "../i18n/strings";
+import type { StoreSnapshot } from "../session/SessionStore";
+import { Action } from "./Action";
+import styles from "./TalkAction.module.css";
 
-export function ControlBar({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className={styles.bar} role="group" aria-label={label}>
-      <div className={styles.inner}>{children}</div>
-    </div>
-  );
-}
-
-interface HoldToTalkProps {
-  label: string;
-  hint: string;
-  disabled?: boolean;
+interface TalkActionProps {
+  snap: StoreSnapshot;
+  hasName: boolean;
   onPress: () => void;
   onRelease: () => void;
 }
 
-export function HoldToTalkButton({ label, hint, disabled = false, onPress, onRelease }: HoldToTalkProps) {
+export function TalkAction({ snap, hasName, onPress, onRelease }: TalkActionProps) {
+  const t = useT();
+  const status = talkStatus(snap, hasName);
+  return (
+    <Action text={status ? t(status.key, { name: snap.engine.peer.name ?? "" }) : ""} tone={status?.tone}>
+      <HoldToTalkButton disabled={!status?.canTalk} onPress={onPress} onRelease={onRelease} />
+    </Action>
+  );
+}
+
+interface TalkStatus {
+  key: StringKey;
+  tone?: "me" | "partner";
+  canTalk?: boolean;
+}
+
+function talkStatus({ engine, session, invite, failed }: StoreSnapshot, hasName: boolean): TalkStatus | null {
+  if (engine.error || failed) return null;
+  if (!session && !hasName) return { key: "status.name" };
+  if (!session) return invite && { key: "status.joining" };
+  if (engine.status === "idle" || engine.status === "connecting") return { key: "status.connecting" };
+  if (engine.peer.status !== "joined") return { key: "status.waiting" };
+  if (engine.partnerTalking) return { key: "status.partnerTalking", tone: "partner" };
+  if (engine.playingId) return { key: "status.playing", tone: "partner" };
+  if (engine.status === "listening") return { key: "status.talking", tone: "me", canTalk: true };
+  return { key: "status.hold", canTalk: true };
+}
+
+interface HoldToTalkProps {
+  disabled: boolean;
+  onPress: () => void;
+  onRelease: () => void;
+}
+
+function HoldToTalkButton({ disabled, onPress, onRelease }: HoldToTalkProps) {
+  const t = useT();
   const hintId = useId();
   const [held, setHeld] = useState(false);
   const heldRef = useRef(false);
@@ -74,6 +104,7 @@ export function HoldToTalkButton({ label, hint, disabled = false, onPress, onRel
       <button
         type="button"
         className={cx(styles.hold, held && styles.held)}
+        aria-label={t("talk.label")}
         aria-pressed={held}
         aria-describedby={hintId}
         disabled={disabled}
@@ -94,13 +125,10 @@ export function HoldToTalkButton({ label, hint, disabled = false, onPress, onRel
         onBlur={release}
         onContextMenu={(event) => event.preventDefault()}
       >
-        <span className={styles.circle}>
-          <Mic size={30} aria-hidden="true" />
-        </span>
-        {label}
+        <Mic size={34} aria-hidden="true" />
       </button>
       <span id={hintId} className="visually-hidden">
-        {hint}
+        {t("talk.hint")}
       </span>
     </>
   );

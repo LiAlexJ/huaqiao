@@ -2,18 +2,17 @@ const STORAGE_KEY = "rtt.session.v1";
 
 export interface SavedSession {
   sessionId: string;
-  role: "host" | "guest";
   key: string;
+  started: boolean;
 }
 
 export function loadSession(): SavedSession | null {
   try {
     const data: unknown = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? "null");
     if (typeof data !== "object" || data === null) return null;
-    const { sessionId, role, key } = data as Record<string, unknown>;
+    const { sessionId, key, started } = data as Record<string, unknown>;
     if (typeof sessionId !== "string" || typeof key !== "string") return null;
-    if (role !== "host" && role !== "guest") return null;
-    return { sessionId, role, key };
+    return { sessionId, key, started: started === true };
   } catch {
     return null;
   }

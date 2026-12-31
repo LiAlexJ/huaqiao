@@ -1,0 +1,48 @@
+.card {
+  padding: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+}
+
+.code {
+  flex: none;
+  width: clamp(140px, 43vw, 200px);
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  color: var(--color-switch-off);
+}
+
+.code:not(:has(.qr)) {
+  background: var(--color-surface-muted);
+}
+
+.qr {
+  width: 100%;
+  height: 100%;
+}
+
+.side {
+  position: relative;
+  flex: 1 1 116px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  font-size: 15px;
+  line-height: 21px;
+}
+
+.send {
+  max-width: 100%;
+  padding: 0 12px;
+  white-space: normal;
+}

@@ -1,14 +1,9 @@
 import { cx } from "../cx";
 import styles from "./LevelMeter.module.css";
 
-interface LevelMeterProps {
-  active: boolean;
-  tone?: "me" | "partner" | "idle";
-}
-
-export function LevelMeter({ active, tone = "me" }: LevelMeterProps) {
+export function LevelMeter({ tone }: { tone: "me" | "partner" }) {
   return (
-    <span className={cx(styles.meter, styles[tone], active && styles.active)} aria-hidden="true">
+    <span className={cx(styles.meter, styles[tone])} aria-hidden="true">
       <span className={styles.bar} />
       <span className={styles.bar} />
       <span className={styles.bar} />

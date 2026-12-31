@@ -6,9 +6,9 @@ Two people talk face to face, each in their own language, and hear each other tr
 
 Open https://d3j9dgokufnj9w.cloudfront.net on two phones.
 
-1. On the first phone, enter your name and language, then tap **Conversation**.
-2. On the second phone, scan the QR code (or open the shared link), enter a name and language, and tap **Join and start talking**.
-3. On both phones, run **Check mic** and the sound test, then start.
+1. On the first phone, enter your name to get a QR code. If you speak Chinese, tap **中文**.
+2. On the second phone, scan the code with the camera (or open the shared link) and enter a name. It opens in the other language.
+3. On both phones, play the test sound, then say something so the app can hear your mic.
 4. Hold the mic button while you talk and let go when you're done. The other phone plays the translation as you speak.
 
 ## Run it locally

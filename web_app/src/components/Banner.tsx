@@ -43,8 +43,6 @@ const ERROR_COPY: Record<EngineError, { title: StringKey; body: StringKey }> = {
 export function EngineErrorBanner({ error, onRetry }: { error: EngineError; onRetry?: () => void }) {
   const t = useT();
   const copy = ERROR_COPY[error] ?? ERROR_COPY.unknown;
-  const body =
-    error === "mic-denied" && window.isSecureContext === false ? t("error.micDenied.insecure") : t(copy.body);
   const icon =
     error === "network" ? (
       <WifiOff size={20} aria-hidden="true" />
@@ -58,7 +56,7 @@ export function EngineErrorBanner({ error, onRetry }: { error: EngineError; onRe
       tone={error === "network" ? "warning" : "error"}
       icon={icon}
       title={t(copy.title)}
-      body={body}
+      body={t(copy.body)}
       actionLabel={onRetry ? t("common.tryAgain") : undefined}
       onAction={onRetry}
     />

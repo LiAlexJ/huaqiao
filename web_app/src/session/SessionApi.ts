@@ -6,7 +6,7 @@ import type {
   SessionResponse,
 } from "../../../session_function/src/contract";
 
-export type { SessionResponse };
+export type { Person, SessionResponse };
 
 export interface SessionApi {
   createSession(me: Person): Promise<CreateSessionResponse>;

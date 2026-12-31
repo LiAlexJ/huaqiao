@@ -3,7 +3,7 @@ export type Lang = "en" | "zh";
 export type EngineEvent =
   | { type: "status"; state: "connecting" | "listening" | "paused" | "stopped" | "error";
       error?: "mic-denied" | "mic-lost" | "network" | "unknown" }
-  | { type: "peer"; status: "waiting" | "joined" | "reconnecting" | "left"; name?: string; lang?: Lang }
+  | { type: "peer"; status: "waiting" | "joined" | "left"; name?: string }
   | { type: "playing"; id: string; state: "start" | "end"; at: number }
   | { type: "floor"; partnerTalking: boolean };
 
