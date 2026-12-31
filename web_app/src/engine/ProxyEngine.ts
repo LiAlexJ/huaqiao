@@ -7,11 +7,9 @@ import { Player } from "./Player";
 import { ProxyConnection } from "./ProxyConnection";
 import type { ConversationOptions, EngineEvent, TranslatorEngine } from "./types";
 
-const PROXY_URL = import.meta.env.DEV
-  ? "ws://127.0.0.1:8080/connect"
-  : "wss://sdcc-translator-proxy.centralus.cloudapp.azure.com/connect";
+const PROXY_URL = import.meta.env.VITE_PROXY_URL ?? "wss://d3j9dgokufnj9w.cloudfront.net/connect";
 
-export class AzureEngine implements TranslatorEngine {
+export class ProxyEngine implements TranslatorEngine {
   private readonly listeners = new Set<(event: EngineEvent) => void>();
   private connection: ProxyConnection | null = null;
   private capture: Capture | null = null;
@@ -72,8 +70,12 @@ export class AzureEngine implements TranslatorEngine {
       return;
     }
     if (player.status === "fulfilled") this.player = player.value;
-    if (capture.status === "fulfilled") this.capture = capture.value;
-    else this.micFailed(capture.reason);
+    if (capture.status === "fulfilled") {
+      this.capture = capture.value;
+      this.updateTalking();
+    } else {
+      this.micFailed(capture.reason);
+    }
   }
 
   async stop(): Promise<void> {

@@ -1,5 +1,5 @@
-export type Lang = "en" | "zh" | "de" | "hi";
-export const LANGS: readonly Lang[] = ["en", "zh", "de", "hi"];
+export type Lang = "en" | "zh";
+export const LANGS: readonly Lang[] = ["en", "zh"];
 
 export const MAX_NAME_LENGTH = 40;
 

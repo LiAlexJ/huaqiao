@@ -1,4 +1,4 @@
-export type Lang = "en" | "zh" | "de" | "hi";
+export type Lang = "en" | "zh";
 
 export type EngineEvent =
   | { type: "status"; state: "connecting" | "listening" | "paused" | "stopped" | "error";

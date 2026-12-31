@@ -1,5 +1,16 @@
 AWSTemplateFormatVersion: "2010-09-09"
 
+Parameters:
+  ServerType:
+    Type: String
+    Default: ""
+  ServerImage:
+    Type: String
+    Default: ""
+
+Conditions:
+  HasServer: !Not [!Equals [!Ref ServerType, ""]]
+
 Mappings:
   ManagedPolicy:
     Cache:
@@ -128,6 +139,77 @@ Resources:
       Principal: "*"
       InvokedViaFunctionUrl: true
 
+  ServerFiles:
+    Type: AWS::S3::Bucket
+
+  ServerRole:
+    Type: AWS::IAM::Role
+    Condition: HasServer
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore]
+      Policies:
+        - PolicyName: server-files
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub ${ServerFiles.Arn}/*
+
+  ServerProfile:
+    Type: AWS::IAM::InstanceProfile
+    Condition: HasServer
+    Properties:
+      Roles: [!Ref ServerRole]
+
+  ServerAccess:
+    Type: AWS::EC2::SecurityGroup
+    Condition: HasServer
+    Properties:
+      GroupDescription: Lets only CloudFront reach the proxy
+      SecurityGroupIngress:
+        - Description: CloudFront in us-east-2
+          IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          SourcePrefixListId: pl-b6a144df
+
+  Server:
+    Type: AWS::EC2::Instance
+    Condition: HasServer
+    Properties:
+      InstanceType: !Ref ServerType
+      ImageId: !Ref ServerImage
+      IamInstanceProfile: !Ref ServerProfile
+      SecurityGroupIds: [!GetAtt ServerAccess.GroupId]
+      MetadataOptions: { HttpTokens: required }
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs: { VolumeType: gp3, VolumeSize: 130, Encrypted: true }
+      Tags:
+        - { Key: Name, Value: !Ref AWS::StackName }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          shutdown -P +120
+          aws s3 cp s3://${ServerFiles}/setup.sh /root/setup.sh && bash /root/setup.sh ${ServerFiles}
+
+  ServerOrigin:
+    Type: AWS::CloudFront::VpcOrigin
+    Condition: HasServer
+    Properties:
+      VpcOriginEndpointConfig:
+        Name: !Sub ${AWS::StackName}-server
+        Arn: !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Server}
+        HTTPPort: 8080
+        OriginProtocolPolicy: http-only
+
   Distribution:
     Type: AWS::CloudFront::Distribution
     Properties:
@@ -146,6 +228,13 @@ Resources:
             CustomOriginConfig:
               OriginProtocolPolicy: https-only
               OriginSSLProtocols: [TLSv1.2]
+          - !If
+            - HasServer
+            - Id: server
+              DomainName: !GetAtt Server.PrivateDnsName
+              VpcOriginConfig:
+                VpcOriginId: !GetAtt ServerOrigin.Id
+            - !Ref AWS::NoValue
         DefaultCacheBehavior:
           TargetOriginId: site
           ViewerProtocolPolicy: redirect-to-https
@@ -161,6 +250,14 @@ Resources:
             AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
             CachePolicyId: !FindInMap [ManagedPolicy, Cache, Disabled]
             OriginRequestPolicyId: !FindInMap [ManagedPolicy, OriginRequest, AllViewerExceptHostHeader]
+          - !If
+            - HasServer
+            - PathPattern: /connect
+              TargetOriginId: server
+              ViewerProtocolPolicy: https-only
+              CachePolicyId: !FindInMap [ManagedPolicy, Cache, Disabled]
+              OriginRequestPolicyId: !FindInMap [ManagedPolicy, OriginRequest, AllViewerExceptHostHeader]
+            - !Ref AWS::NoValue
 
 Outputs:
   Url:
@@ -169,3 +266,5 @@ Outputs:
     Value: !Ref SiteBucket
   Function:
     Value: !Ref Api
+  ServerFiles:
+    Value: !Ref ServerFiles

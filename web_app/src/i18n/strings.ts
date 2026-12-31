@@ -9,12 +9,8 @@ export const en = {
 
   "lang.en": "English",
   "lang.zh": "中文（普通话）",
-  "lang.de": "Deutsch",
-  "lang.hi": "हिन्दी",
   "lang.en.short": "English",
   "lang.zh.short": "中文",
-  "lang.de.short": "Deutsch",
-  "lang.hi.short": "हिन्दी",
   "lang.pair": "{a} ⇄ {b}",
 
   "home.title": "Hear each other in your own language.",
@@ -88,7 +84,7 @@ export const en = {
   "conv.waiting": "Waiting to join",
   "conv.reconnecting": "Reconnecting…",
   "conv.left": "Left the conversation",
-  "conv.empty": "Hold the mic button and talk. {name} hears you in {lang} when you let go.",
+  "conv.empty": "Hold the mic button and talk. {name} hears you in {lang} as you speak.",
 
   "strip.connecting": "Connecting…",
   "strip.holdToTalk": "Hold the mic button to talk.",
@@ -141,12 +137,8 @@ export const zh: Record<StringKey, string> = {
 
   "lang.en": "English",
   "lang.zh": "中文（普通话）",
-  "lang.de": "Deutsch",
-  "lang.hi": "हिन्दी",
   "lang.en.short": "English",
   "lang.zh.short": "中文",
-  "lang.de.short": "Deutsch",
-  "lang.hi.short": "हिन्दी",
   "lang.pair": "{a} ⇄ {b}",
 
   "home.title": "用各自的语言，听懂彼此。",
@@ -220,7 +212,7 @@ export const zh: Record<StringKey, string> = {
   "conv.waiting": "等待加入",
   "conv.reconnecting": "正在重新连接…",
   "conv.left": "已离开对话",
-  "conv.empty": "按住麦克风按钮说话，松开后 {name} 就会听到 {lang} 翻译。",
+  "conv.empty": "按住麦克风按钮说话，{name} 会同步听到 {lang} 翻译。",
 
   "strip.connecting": "正在连接…",
   "strip.holdToTalk": "按住麦克风按钮说话。",

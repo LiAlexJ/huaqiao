@@ -1,4 +1,4 @@
-import { AzureEngine } from "../engine/AzureEngine";
+import { ProxyEngine } from "../engine/ProxyEngine";
 import type { ConversationOptions, EngineEvent, Lang, TranslatorEngine } from "../engine/types";
 import { paths } from "../lang";
 import type { LoggedEvent } from "../state/latency";
@@ -72,7 +72,7 @@ export class SessionStore {
 
   ensureEngine(): TranslatorEngine {
     if (this.engine) return this.engine;
-    const engine = new AzureEngine();
+    const engine = new ProxyEngine();
     this.engine = engine;
     try {
       this.unsubscribeEngine = engine.subscribe((event) => this.handleEvent(engine, event));

@@ -1,11 +1,11 @@
 use std::future::Future;
 
 use bytes::Bytes;
-use tokio::sync::mpsc::{Receiver, Sender};
+use tokio::sync::mpsc::{Sender, UnboundedReceiver};
 
 pub struct Link {
     pub to_backend: Sender<Bytes>,
-    pub from_backend: Receiver<Bytes>,
+    pub from_backend: UnboundedReceiver<Bytes>,
 }
 
 pub trait Backend: Clone + Send + Sync + 'static {

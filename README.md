@@ -1,6 +1,6 @@
 # Real-Time Translation App
 
-Two people talk face to face, each in their own language, and hear each other translated. English, Chinese, German and Hindi.
+Two people talk face to face, each in their own language, and hear each other translated. English and Chinese.
 
 ## Use it
 
@@ -9,28 +9,46 @@ Open https://d3j9dgokufnj9w.cloudfront.net on two phones.
 1. On the first phone, enter your name and language, then tap **Conversation**.
 2. On the second phone, scan the QR code (or open the shared link), enter a name and language, and tap **Join and start talking**.
 3. On both phones, run **Check mic** and the sound test, then start.
-4. Hold the mic button while you talk and let go when you're done. The other phone plays the translation.
+4. Hold the mic button while you talk and let go when you're done. The other phone plays the translation as you speak.
 
 ## Run it locally
 
-Needs Node 22.22 or later and Rust.
+Needs Node 22.22 or later.
 
 ```sh
 ./run_local.sh   # http://localhost:5173, Ctrl+C stops everything
 ```
 
-This starts the web app, the session API with local storage, and the proxy, which uses the deployed translation service. To try a conversation on one computer, open http://localhost:5173 in a normal window and the invite link in a private window. Phones can't join a local run, because their browsers only allow the microphone on https.
+This starts the web app and the session API with local storage. Conversations go through the live translation server, so it has to be on. To try a conversation on one computer, open http://localhost:5173 in a normal window and the invite link in a private window. Phones can't join a local run, because their browsers only allow the microphone on https.
 
-To run the translation service locally too, it needs Docker and an Azure Speech key. Put `AZ_SPEECH_SUBSCRIPTION` and `AZ_SPEECH_REGION` in `translation_service/.env`, then:
+To run the proxy locally too, which needs Rust, give it the address of a SimulInfer server:
 
 ```sh
-(cd translation_service && docker compose up)
-BACKEND_URL=ws://127.0.0.1:8000 ./run_local.sh
+ENGINE=127.0.0.1:8090 ./run_local.sh
 ```
+
+## Deploy
+
+Everything runs on AWS in `us-east-2`. Needs Node, Rust, the AWS CLI, signed in (`aws login`), and `npm install` done in `web_app` and `session_function`.
+
+```sh
+infra/deploy.sh   # the site, the session API and the proxy
+```
+
+The site and session API stay within the always-free tier. The translation server costs about $2.24 an hour while it's on, so it has its own switch:
+
+```sh
+infra/server.sh create   # first time only: makes the server and installs the engine
+infra/server.sh on       # tells you when it's ready
+infra/server.sh off      # it also turns itself off after 30 minutes without talking
+infra/server.sh delete   # removes the server and its disk
+```
+
+The server picks up a new proxy the next time it's turned on.
 
 ## Parts
 
-- `web_app/`: the React app and its deploy script
+- `web_app/`: the React app
 - `session_function/`: the session API that creates and joins conversations
-- `proxy/`: connects each phone to the translation service
-- `translation_service/`: speech translation with Azure Speech
+- `proxy/`: connects the two phones to the translation engine, Tencent's [Hy-SimulMT](https://github.com/Tencent-Hunyuan/Hy-SimulMT)
+- `infra/`: the AWS setup

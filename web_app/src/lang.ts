@@ -1,7 +1,7 @@
 import type { Lang } from "./engine/types";
 import type { UiLang } from "./i18n/strings";
 
-export const AVAILABLE_LANGS: readonly Lang[] = ["en", "zh", "de", "hi"];
+export const AVAILABLE_LANGS: readonly Lang[] = ["en", "zh"];
 export const DEFAULT_LANG: Lang = "en";
 
 export function parseLang(value: string | null | undefined): Lang | null {
@@ -21,7 +21,7 @@ export function uiLang(lang: Lang): UiLang {
 }
 
 export function speechTag(lang: Lang): string {
-  return { en: "en-US", zh: "zh-CN", de: "de-DE", hi: "hi-IN" }[lang];
+  return { en: "en-US", zh: "zh-CN" }[lang];
 }
 
 export const paths = {

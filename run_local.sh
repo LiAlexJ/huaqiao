@@ -25,8 +25,11 @@ stop() {
 
 check_free storage 4567
 check_free api 7071
-check_free proxy 8080
 check_free web 5173
+if [ -n "${ENGINE:-}" ]; then
+  check_free proxy 8080
+  export VITE_PROXY_URL=ws://127.0.0.1:8080/connect
+fi
 
 for app in session_function web_app; do
   if [ "$app/package-lock.json" -nt "$app/node_modules/.package-lock.json" ]; then
@@ -40,6 +43,8 @@ trap stop EXIT
 echo "Starting everything. Open http://localhost:5173, and press Ctrl+C here to stop."
 start storage session_function npm run storage
 start api session_function npm run dev
-start proxy proxy cargo run -- --backend-url "azure=${BACKEND_URL:-wss://translation-service.redflower-8ff61833.centralus.azurecontainerapps.io}"
+if [ -n "${ENGINE:-}" ]; then
+  start proxy proxy cargo run -- --engine "$ENGINE"
+fi
 start web web_app npm run dev
 wait

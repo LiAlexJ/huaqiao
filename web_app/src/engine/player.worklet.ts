@@ -6,7 +6,7 @@ declare class AudioWorkletProcessor {
   readonly port: MessagePort;
 }
 
-const SOURCE_RATE = 12000;
+const SOURCE_RATE = 24000;
 const START_SAMPLES = SOURCE_RATE * 0.08;
 const GIVE_UP_FRAMES = sampleRate;
 const END = null;
